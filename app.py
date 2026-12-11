@@ -1,151 +1,247 @@
-import streamlit as st
-import pandas as pd
-import math
-from pathlib import Path
 
-# Set the title and favicon that appear in the Browser's tab bar.
+import streamlit as st
+import yfinance as yf
+import pandas as pd
+import plotly.graph_objects as go
+
 st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
+    page_title="Mundo Virtual - CEDEARs",
+    page_icon="📈",
+    layout="wide"
 )
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+ACTIVOS = {
+    "Tesla": ("TSLA.BA", "TSLA"),
+    "MercadoLibre": ("MELI.BA", "MELI"),
+    "Google": ("GOOGL.BA", "GOOGL"),
+    "Microsoft": ("MSFT.BA", "MSFT"),
+    "NVIDIA": ("NVDA.BA", "NVDA")
+}
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+@st.cache_data(ttl=300)
+def obtener_datos(nombre):
+    local, usa = ACTIVOS[nombre]
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+    for simbolo in [local, usa]:
+        try:
+            df = yf.Ticker(simbolo).history(
+                period="6mo",
+                interval="1d",
+                auto_adjust=True
+            )
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+            if not df.empty and len(df) >= 2:
+                df = df.dropna(subset=["Close"]).copy()
+                df["SMA20"] = df["Close"].rolling(20).mean()
+                df["SMA50"] = df["Close"].rolling(50).mean()
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+                delta = df["Close"].diff()
+                ganancias = delta.clip(lower=0).rolling(14).mean()
+                perdidas = (-delta.clip(upper=0)).rolling(14).mean()
+                rs = ganancias / perdidas.replace(0, float("nan"))
+                df["RSI"] = 100 - (100 / (1 + rs))
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
+                return df, simbolo
+
+        except Exception:
+            continue
+
+    return pd.DataFrame(), None
+
+
+st.title("📈 Mundo Virtual")
+st.subheader("Analizador de CEDEARs")
+st.caption("Análisis técnico y simulador de operaciones")
+
+st.warning(
+    "Herramienta experimental. Los datos pueden tener demoras. "
+    "No constituye asesoramiento financiero ni envía órdenes reales."
+)
+
+if st.button("🔄 Actualizar cotizaciones"):
+    st.cache_data.clear()
+
+datos = {}
+resumen = []
+
+for nombre in ACTIVOS:
+    df, simbolo = obtener_datos(nombre)
+
+    if not df.empty:
+        datos[nombre] = (df, simbolo)
+
+        precio = float(df["Close"].iloc[-1])
+        anterior = float(df["Close"].iloc[-2])
+        variacion = (precio / anterior - 1) * 100
+        rsi = df["RSI"].iloc[-1]
+        sma20 = df["SMA20"].iloc[-1]
+        sma50 = df["SMA50"].iloc[-1]
+
+        resumen.append({
+            "Activo": nombre,
+            "Precio": round(precio, 2),
+            "Variación %": round(variacion, 2),
+            "RSI": round(rsi, 2) if pd.notna(rsi) else None,
+            "Fuente": simbolo
+        })
+
+st.subheader("📊 Mercado")
+
+if resumen:
+    st.dataframe(
+        pd.DataFrame(resumen),
+        use_container_width=True,
+        hide_index=True
+    )
+else:
+    st.error("No se pudieron obtener cotizaciones. Intentá actualizar.")
+
+st.divider()
+st.subheader("🔍 Análisis individual")
+
+if datos:
+    activo = st.selectbox("Seleccionar CEDEAR", list(datos.keys()))
+    df, simbolo = datos[activo]
+
+    ultimo = df.iloc[-1]
+    precio = float(ultimo["Close"])
+    rsi = ultimo["RSI"]
+    sma20 = ultimo["SMA20"]
+    sma50 = ultimo["SMA50"]
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Último precio", f"{precio:,.2f}")
+    c2.metric("RSI (14)", f"{rsi:.2f}" if pd.notna(rsi) else "N/D")
+    c3.metric("Fuente", simbolo)
+
+    st.caption(
+        "Los precios .BA corresponden al mercado local cuando "
+        "hay datos disponibles. Si se utiliza el ticker de EE.UU., "
+        "el precio está expresado en dólares."
     )
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+    figura = go.Figure()
+    figura.add_trace(go.Scatter(
+        x=df.index, y=df["Close"],
+        name="Precio", line=dict(width=2)
+    ))
+    figura.add_trace(go.Scatter(
+        x=df.index, y=df["SMA20"],
+        name="Media 20 días"
+    ))
+    figura.add_trace(go.Scatter(
+        x=df.index, y=df["SMA50"],
+        name="Media 50 días"
+    ))
 
-    return gdp_df
+    figura.update_layout(
+        title=f"Evolución de {activo}",
+        xaxis_title="Fecha",
+        yaxis_title="Precio",
+        height=400
+    )
+    st.plotly_chart(figura, use_container_width=True)
 
-gdp_df = get_gdp_data()
+    st.subheader("🧠 Lectura técnica")
 
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
+    if pd.notna(rsi) and pd.notna(sma20) and pd.notna(sma50):
+        if precio > sma20 > sma50 and 45 <= rsi <= 70:
+            st.success("Tendencia favorable según los indicadores.")
+        elif rsi < 30:
+            st.warning("RSI bajo: posible sobreventa. No garantiza rebote.")
+        elif rsi > 70:
+            st.warning("RSI elevado: posible sobrecompra.")
+        elif precio < sma20 < sma50:
+            st.error("Tendencia bajista según las medias.")
         else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
+            st.info("Señal neutral: esperar más confirmaciones.")
+    else:
+        st.info("Todavía no hay suficientes datos para evaluar.")
 
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+st.divider()
+st.subheader("💰 Simulador de operaciones")
+
+st.caption("Calculá ganancias o pérdidas sin operar realmente.")
+
+with st.form("simulador"):
+    activo_sim = st.selectbox(
+        "Activo",
+        list(ACTIVOS.keys()),
+        key="activo_sim"
+    )
+
+    compra = st.number_input(
+        "Precio de compra",
+        min_value=0.01,
+        value=1000.0
+    )
+
+    venta = st.number_input(
+        "Precio de venta",
+        min_value=0.01,
+        value=1010.0
+    )
+
+    cantidad = st.number_input(
+        "Cantidad de CEDEARs",
+        min_value=1,
+        value=1
+    )
+
+    comision = st.number_input(
+        "Comisión por operación (%)",
+        min_value=0.0,
+        max_value=10.0,
+        value=0.4,
+        step=0.1
+    )
+
+    calcular = st.form_submit_button("Calcular operación")
+
+if calcular:
+    inversion = compra * cantidad
+    venta_total = venta * cantidad
+    costo_compra = inversion * comision / 100
+    costo_venta = venta_total * comision / 100
+
+    resultado = venta_total - inversion - costo_compra - costo_venta
+    porcentaje = resultado / inversion * 100
+
+    st.metric("Resultado neto", f"$ {resultado:,.2f}")
+    st.metric("Rentabilidad neta", f"{porcentaje:.2f}%")
+
+    if resultado > 0:
+        st.success("Operación simulada con ganancia.")
+    elif resultado < 0:
+        st.error("Operación simulada con pérdida.")
+    else:
+        st.info("Operación simulada sin ganancia ni pérdida.")
+
+    if st.button("Guardar en registro"):
+        if "operaciones" not in st.session_state:
+            st.session_state.operaciones = []
+
+        st.session_state.operaciones.append({
+            "Activo": activo_sim,
+            "Compra": compra,
+            "Venta": venta,
+            "Cantidad": cantidad,
+            "Resultado neto": round(resultado, 2)
+        })
+
+st.divider()
+st.subheader("📋 Registro de operaciones simuladas")
+
+if "operaciones" not in st.session_state:
+    st.session_state.operaciones = []
+
+if st.session_state.operaciones:
+    st.dataframe(
+        pd.DataFrame(st.session_state.operaciones),
+        use_container_width=True,
+        hide_index=True
+    )
+else:
+    st.info("Todavía no hay operaciones registradas.")
+
+st.caption("Mundo Virtual | Analizador de CEDEARs | Versión inicial")
