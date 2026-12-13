@@ -216,7 +216,7 @@ if calcular:
         st.error("Operación simulada con pérdida.")
     else:
         st.info("Operación simulada sin ganancia ni pérdida.")
-if True:
+    if True:
         if "operaciones" not in st.session_state:
             st.session_state.operaciones = []
 
