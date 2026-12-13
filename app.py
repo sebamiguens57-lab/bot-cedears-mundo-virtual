@@ -216,8 +216,7 @@ if calcular:
         st.error("Operación simulada con pérdida.")
     else:
         st.info("Operación simulada sin ganancia ni pérdida.")
-
-    if st.button("Guardar en registro"):
+if True:
         if "operaciones" not in st.session_state:
             st.session_state.operaciones = []
 
