@@ -8,7 +8,8 @@ st.set_page_config(
     page_title="Mundo Virtual - CEDEARs",
     page_icon="📈",
     layout="wide"
-)ARCHIVO_OPERACIONES = "operaciones.csv"
+)
+ARCHIVO_OPERACIONES = "operaciones.csv"
 
 def cargar_operaciones():
     if os.path.exists(ARCHIVO_OPERACIONES):
