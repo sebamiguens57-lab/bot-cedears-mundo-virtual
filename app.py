@@ -239,7 +239,7 @@ if calcular:
             "Cantidad": cantidad,
             "Resultado neto": round(resultado, 2)
         })
-                guardar_operaciones(st.session_state.operaciones)
+            guardar_operaciones(st.session_state.operaciones)
 
 st.divider()
 st.subheader("📋 Registro de operaciones simuladas")
