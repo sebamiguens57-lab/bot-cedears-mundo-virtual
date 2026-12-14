@@ -245,7 +245,7 @@ st.divider()
 st.subheader("📋 Registro de operaciones simuladas")
 
 if "operaciones" not in st.session_state:
-    st.session_state.operaciones = []
+    st.session_state.operaciones = cargar_operaciones()
 
 if st.session_state.operaciones:
     st.dataframe(
