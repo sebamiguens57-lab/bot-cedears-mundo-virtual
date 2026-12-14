@@ -8,7 +8,18 @@ st.set_page_config(
     page_title="Mundo Virtual - CEDEARs",
     page_icon="📈",
     layout="wide"
-)
+)ARCHIVO_OPERACIONES = "operaciones.csv"
+
+def cargar_operaciones():
+    if os.path.exists(ARCHIVO_OPERACIONES):
+        return pd.read_csv(ARCHIVO_OPERACIONES).to_dict("records")
+    return []
+
+def guardar_operaciones(operaciones):
+    pd.DataFrame(operaciones).to_csv(
+        ARCHIVO_OPERACIONES,
+        index=False
+    )
 
 ACTIVOS = {
     "Tesla": ("TSLA.BA", "TSLA"),
